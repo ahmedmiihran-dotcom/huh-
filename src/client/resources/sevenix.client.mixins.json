@@ -7,10 +7,7 @@
     "SplashOverlayMixin",
     "MouseMixin",
     "GameRendererMixin",
-    "InGameHudMixin",
-    "LivingEntityMixin",
-    "LightmapTextureManagerMixin",
-    "ClientWorldMixin"
+    "LivingEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1
