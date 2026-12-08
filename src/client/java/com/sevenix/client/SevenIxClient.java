@@ -26,6 +26,9 @@ public class SevenIxClient implements ClientModInitializer {
     public static final String CLIENT_NAME = "7ix Client";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
+    public static final KeyBinding.Category SEVENIX_CATEGORY =
+            KeyBinding.Category.create(Identifier.of(MOD_ID, "general"));
+
     public static KeyBinding clickGuiKey;
     public static KeyBinding toggleSprintKey;
     public static KeyBinding toggleSneakKey;
@@ -53,7 +56,7 @@ public class SevenIxClient implements ClientModInitializer {
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient() && entity instanceof LivingEntity target) {
-                double reach = player.getEyePos().distanceTo(target.getPos().add(0, target.getHeight() * 0.5, 0));
+                double reach = player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
                 CombatTracker.onPlayerAttack(target, reach, player.fallDistance > 0.0f && !player.isOnGround());
             }
             return ActionResult.PASS;
@@ -78,7 +81,7 @@ public class SevenIxClient implements ClientModInitializer {
                 translationKey,
                 InputUtil.Type.KEYSYM,
                 keyCode,
-                "category.sevenix.general"
+                SEVENIX_CATEGORY
         ));
     }
 }

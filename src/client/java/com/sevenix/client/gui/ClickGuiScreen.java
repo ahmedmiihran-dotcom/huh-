@@ -10,12 +10,14 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class ClickGuiScreen extends Screen {
     private final Screen parent;
     private Category selectedCategory = Category.PVP_COMBAT;
     private TextFieldWidget searchField;
+    private final List<ButtonWidget> moduleButtons = new ArrayList<>();
     private int scrollOffset = 0;
 
     public ClickGuiScreen(Screen parent) {
@@ -26,9 +28,8 @@ public class ClickGuiScreen extends Screen {
     @Override
     protected void init() {
         this.clearChildren();
-        int accent = ProfileManager.getAccentColor();
+        moduleButtons.clear();
 
-        // Module Search bar
         searchField = new TextFieldWidget(this.textRenderer, 20, 34, 180, 18, Text.literal("Search modules..."));
         searchField.setPlaceholder(Text.literal("Search 95+ modules..."));
         searchField.setChangedListener(s -> {
@@ -37,7 +38,6 @@ public class ClickGuiScreen extends Screen {
         });
         this.addDrawableChild(searchField);
 
-        // Theme & Profile quick buttons
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Theme: " + ProfileManager.activeTheme), b -> {
             ProfileManager.activeTheme = switch (ProfileManager.activeTheme) {
                 case "Crimson Eclipse" -> "Midnight Cyan";
@@ -55,7 +55,6 @@ public class ClickGuiScreen extends Screen {
             this.init();
         }).dimensions(this.width - 300, 10, 115, 18).build());
 
-        // Category tabs on left
         int catY = 62;
         for (Category cat : Category.values()) {
             this.addDrawableChild(ButtonWidget.builder(Text.literal(cat.getDisplayName()), b -> {
@@ -71,14 +70,15 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void rebuildModuleButtons() {
+        for (ButtonWidget b : moduleButtons) {
+            this.remove(b);
+        }
+        moduleButtons.clear();
+
         String query = searchField != null ? searchField.getText() : "";
         List<SevenIxModule> list = query.isEmpty()
                 ? ModuleManager.getByCategory(selectedCategory)
                 : ModuleManager.search(query);
-
-        // Remove old module toggle buttons (keep search + category + top buttons)
-        this.children().removeIf(el -> el instanceof ModuleButton);
-        this.drawables.removeIf(el -> el instanceof ModuleButton);
 
         int startX = 218;
         int startY = 34;
@@ -92,8 +92,18 @@ public class ClickGuiScreen extends Screen {
             int row = idx / 2;
             int bx = startX + col * (colW + 8);
             int by = startY + row * 24;
-            this.addDrawableChild(new ModuleButton(bx, by, colW, 20, mod));
+            ButtonWidget btn = ButtonWidget.builder(formatText(mod), b -> {
+                mod.toggle();
+                b.setMessage(formatText(mod));
+                ProfileManager.saveProfile(ProfileManager.activeProfile);
+            }).dimensions(bx, by, colW, 20).build();
+            moduleButtons.add(btn);
+            this.addDrawableChild(btn);
         }
+    }
+
+    private static Text formatText(SevenIxModule m) {
+        return Text.literal((m.isEnabled() ? "[ON] " : "[OFF] ") + m.getName());
     }
 
     @Override
@@ -118,22 +128,5 @@ public class ClickGuiScreen extends Screen {
     public void close() {
         ProfileManager.saveProfile(ProfileManager.activeProfile);
         if (this.client != null) this.client.setScreen(this.parent);
-    }
-
-    private static class ModuleButton extends ButtonWidget {
-        private final SevenIxModule module;
-
-        public ModuleButton(int x, int y, int width, int height, SevenIxModule module) {
-            super(x, y, width, height, formatText(module), btn -> {
-                module.toggle();
-                btn.setMessage(formatText(module));
-                ProfileManager.saveProfile(ProfileManager.activeProfile);
-            }, DEFAULT_NARRATION_SUPPLIER);
-            this.module = module;
-        }
-
-        private static Text formatText(SevenIxModule m) {
-            return Text.literal((m.isEnabled() ? "§a[ON] §f" : "§7[OFF] §7") + m.getName());
-        }
     }
 }
