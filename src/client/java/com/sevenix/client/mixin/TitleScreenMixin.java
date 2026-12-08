@@ -10,12 +10,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(TitleScreen.class)
 public class TitleScreenMixin {
-    public static boolean bypassOnce = false;
-
     @Inject(method = "init", at = @At("HEAD"), cancellable = true)
     private void sevenix$replaceTitleScreen(CallbackInfo ci) {
-        if (bypassOnce) {
-            bypassOnce = false;
+        if (SevenIxTitleScreen.bypassVanillaOnce) {
+            SevenIxTitleScreen.bypassVanillaOnce = false;
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();

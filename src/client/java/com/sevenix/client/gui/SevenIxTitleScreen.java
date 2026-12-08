@@ -1,7 +1,6 @@
 package com.sevenix.client.gui;
 
 import com.sevenix.client.SevenIxClient;
-import com.sevenix.client.mixin.TitleScreenMixin;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -18,6 +17,7 @@ import java.util.List;
 import java.util.Random;
 
 public class SevenIxTitleScreen extends Screen {
+    public static boolean bypassVanillaOnce = false;
     private static final Identifier BG_TEXTURE = Identifier.of(SevenIxClient.MOD_ID, "textures/gui/title_bg.png");
 
     private record MenuEntry(ButtonWidget widget, String label) {}
@@ -56,7 +56,7 @@ public class SevenIxTitleScreen extends Screen {
 
         // Top-right Vanilla Menu pill button
         addPillButton(this.width - 118, 44, 104, 15, "Vanilla Menu", () -> {
-            TitleScreenMixin.bypassOnce = true;
+            SevenIxTitleScreen.bypassVanillaOnce = true;
             this.client.setScreen(new TitleScreen());
         });
 
