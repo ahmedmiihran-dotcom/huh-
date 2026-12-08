@@ -29,7 +29,7 @@ public class SevenIxTitleScreen extends Screen {
     private final Random rng = new Random(777L);
 
     public SevenIxTitleScreen() {
-        super(Text.literal("7ix Client"));
+        super(Text.literal("7ix PvP Client"));
     }
 
     @Override
@@ -107,7 +107,7 @@ public class SevenIxTitleScreen extends Screen {
 
         // Title & thin crimson divider
         int titleY = this.height / 2 - 96;
-        context.drawCenteredTextWithShadow(this.textRenderer, "7ix Client", panelW / 2, titleY, 0xFFF87171);
+        context.drawCenteredTextWithShadow(this.textRenderer, "7ix PvP Client", panelW / 2, titleY, 0xFFF87171);
         context.drawCenteredTextWithShadow(this.textRenderer, "Minecraft 1.21.11", panelW / 2, titleY + 12, 0xFF94A3B8);
         context.fill(24, titleY + 28, panelW - 24, titleY + 29, 0x90DC2626);
 
