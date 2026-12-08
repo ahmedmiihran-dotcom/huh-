@@ -68,6 +68,10 @@ public final class ProfileManager {
         public int x;
         public int y;
         public int keyCode;
+        public float scale = 1.0f;
+        public String colorName = "Crimson";
+        public boolean showBackground = true;
+        public boolean favorite = false;
     }
 
     public static void saveProfile(String name) {
@@ -86,6 +90,10 @@ public final class ProfileManager {
             st.x = m.getHudX();
             st.y = m.getHudY();
             st.keyCode = m.getKeyCode();
+            st.scale = m.getScale();
+            st.colorName = m.getColorName();
+            st.showBackground = m.isShowBackground();
+            st.favorite = m.isFavorite();
             data.modules.put(m.getId(), st);
         }
         try {
@@ -124,6 +132,10 @@ public final class ProfileManager {
                             m.setEnabled(st.enabled);
                             m.setHudPos(st.x, st.y);
                             m.setKeyCode(st.keyCode);
+                            m.setScale(st.scale > 0.3f ? st.scale : 1.0f);
+                            m.setColorName(st.colorName != null ? st.colorName : "Crimson");
+                            m.setShowBackground(st.showBackground);
+                            m.setFavorite(st.favorite);
                         }
                     });
                 }
@@ -153,7 +165,7 @@ public final class ProfileManager {
                 float hue = (System.currentTimeMillis() % 4000L) / 4000.0f;
                 yield 0xFF000000 | (Color.HSBtoRGB(hue, 0.85f, 1.0f) & 0x00FFFFFF);
             }
-            default -> 0xFFEF4444; // Crimson
+            default -> 0xFFEF4444;
         };
     }
 }

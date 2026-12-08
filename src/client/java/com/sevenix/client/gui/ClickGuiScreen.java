@@ -14,23 +14,24 @@ import java.util.*;
 
 public class ClickGuiScreen extends Screen {
     private final Screen parent;
-    private Category selectedCategory = Category.PVP_COMBAT;
+    private Category selectedCategory = null; // null = All Mods
+    private SevenIxModule editingModule = null; // non-null when gear ⚙ clicked
     private TextFieldWidget searchField;
-
-    private record StyledButton(ButtonWidget widget, String label, SevenIxModule module, boolean isCategory, Category cat) {}
-    private record GroupHeader(String title, int y) {}
-
-    private final List<ButtonWidget> dynamicWidgets = new ArrayList<>();
-    private final List<StyledButton> styledButtons = new ArrayList<>();
-    private final List<GroupHeader> groupHeaders = new ArrayList<>();
     private int scrollOffset = 0;
 
+    private record TabBtn(ButtonWidget widget, String label, Category cat, boolean isHud, boolean isProf) {}
+    private record ModCard(ButtonWidget toggleBtn, ButtonWidget gearBtn, SevenIxModule mod, int x, int y, int w, int h) {}
+    private record SettingBtn(ButtonWidget widget, String label, int color) {}
+
+    private final List<ButtonWidget> dynamicWidgets = new ArrayList<>();
+    private final List<TabBtn> tabButtons = new ArrayList<>();
+    private final List<ModCard> modCards = new ArrayList<>();
+    private final List<SettingBtn> settingButtons = new ArrayList<>();
+
     private int winX, winY, winW, winH;
-    private static final int SIDEBAR_W = 148;
-    private static final int HEADER_H = 34;
 
     public ClickGuiScreen(Screen parent) {
-        super(Text.literal("7ix PvP Client"));
+        super(Text.literal("7ix Client"));
         this.parent = parent;
     }
 
@@ -38,322 +39,285 @@ public class ClickGuiScreen extends Screen {
     protected void init() {
         this.clearChildren();
         dynamicWidgets.clear();
-        styledButtons.clear();
-        groupHeaders.clear();
+        tabButtons.clear();
+        modCards.clear();
+        settingButtons.clear();
 
-        winW = Math.min(this.width - 28, 580);
-        winH = Math.min(this.height - 24, 340);
+        winW = Math.min(this.width - 28, 560);
+        winH = Math.min(this.height - 24, 330);
         winX = (this.width - winW) / 2;
         winY = (this.height - winH) / 2;
 
-        // Search bar in sidebar
-        searchField = new TextFieldWidget(this.textRenderer, winX + 10, winY + HEADER_H + 8, SIDEBAR_W - 20, 18, Text.literal("Search..."));
-        searchField.setPlaceholder(Text.literal("Search modules..."));
+        // Top search bar (Badlion style)
+        searchField = new TextFieldWidget(this.textRenderer, winX + winW - 148, winY + 10, 118, 18, Text.literal("Search..."));
+        searchField.setPlaceholder(Text.literal("Search mods..."));
         searchField.setChangedListener(s -> {
             scrollOffset = 0;
-            rebuildModuleCards();
+            rebuildGrid();
         });
         this.addDrawableChild(searchField);
 
-        // Top-right header buttons: Edit HUD, Profile, Theme
-        addHeaderButton(winX + winW - 252, winY + 8, 66, 18, "Edit HUD", () -> {
+        // Top action tabs: HUD Editor & Profiles
+        addTab(winX + 108, winY + 10, 62, 18, "Edit HUD", null, true, false, () -> {
             if (this.client != null) this.client.setScreen(new HudEditorScreen(this));
         });
-        addHeaderButton(winX + winW - 180, winY + 8, 78, 18, "Prof: " + ProfileManager.activeProfile, () -> {
+        addTab(winX + 176, winY + 10, 74, 18, "Prof: " + ProfileManager.activeProfile, null, false, true, () -> {
             String next = ProfileManager.activeProfile.equals("default") ? "ranked" : "default";
             ProfileManager.saveProfile(ProfileManager.activeProfile);
             ProfileManager.loadProfile(next);
             this.init();
         });
-        addHeaderButton(winX + winW - 96, winY + 8, 86, 18, ProfileManager.activeTheme, () -> {
-            ProfileManager.activeTheme = switch (ProfileManager.activeTheme) {
-                case "Crimson Eclipse" -> "Midnight Cyan";
-                case "Midnight Cyan" -> "Obsidian Gold";
-                default -> "Crimson Eclipse";
-            };
-            ProfileManager.saveProfile(ProfileManager.activeProfile);
+
+        // Close X
+        addTab(winX + winW - 24, winY + 10, 16, 18, "✕", null, false, false, this::close);
+
+        // Category filter pills row
+        int cx = winX + 12;
+        int cy = winY + 38;
+        addTab(cx, cy, 34, 16, "All", null, false, false, () -> {
+            selectedCategory = null;
+            editingModule = null;
+            scrollOffset = 0;
             this.init();
         });
+        cx += 38;
 
-        // Category tabs
-        int catY = winY + HEADER_H + 34;
-        for (Category cat : Category.values()) {
-            ButtonWidget btn = ButtonWidget.builder(Text.empty(), b -> {
-                selectedCategory = cat;
+        String[] shortCats = {"PvP", "Move", "HUD", "Inv", "World", "Player", "Client"};
+        Category[] cats = Category.values();
+        for (int i = 0; i < cats.length; i++) {
+            Category c = cats[i];
+            int w = this.textRenderer.getWidth(shortCats[i]) + 14;
+            addTab(cx, cy, w, 16, shortCats[i], c, false, false, () -> {
+                selectedCategory = c;
+                editingModule = null;
                 scrollOffset = 0;
-                if (searchField != null) searchField.setText("");
                 this.init();
-            }).dimensions(winX + 10, catY, SIDEBAR_W - 20, 22).build();
-            btn.setAlpha(0.0f);
-            this.addDrawableChild(btn);
-            styledButtons.add(new StyledButton(btn, cat.getDisplayName(), null, true, cat));
-            catY += 26;
+            });
+            cx += w + 4;
         }
 
-        // Scroll buttons at bottom of sidebar
-        addHeaderButton(winX + 10, winY + winH - 26, 60, 18, "▲ Up", () -> {
-            if (scrollOffset > 0) {
-                scrollOffset--;
-                rebuildModuleCards();
-            }
-        });
-        addHeaderButton(winX + 78, winY + winH - 26, 60, 18, "▼ Down", () -> {
-            scrollOffset++;
-            rebuildModuleCards();
-        });
-
-        rebuildModuleCards();
+        rebuildGrid();
     }
 
-    private void addHeaderButton(int x, int y, int w, int h, String label, Runnable action) {
-        ButtonWidget btn = ButtonWidget.builder(Text.empty(), b -> action.run()).dimensions(x, y, w, h).build();
-        btn.setAlpha(0.0f);
-        this.addDrawableChild(btn);
-        styledButtons.add(new StyledButton(btn, label, null, false, null));
+    private void addTab(int x, int y, int w, int h, String label, Category cat, boolean isHud, boolean isProf, Runnable action) {
+        ButtonWidget b = ButtonWidget.builder(Text.empty(), btn -> action.run()).dimensions(x, y, w, h).build();
+        b.setAlpha(0.0f);
+        this.addDrawableChild(b);
+        tabButtons.add(new TabBtn(b, label, cat, isHud, isProf));
     }
 
-    private void rebuildModuleCards() {
+    private void rebuildGrid() {
         for (ButtonWidget w : dynamicWidgets) {
             this.remove(w);
         }
         dynamicWidgets.clear();
-        styledButtons.removeIf(sb -> sb.module() != null);
-        groupHeaders.clear();
+        modCards.clear();
+        settingButtons.clear();
 
-        String query = searchField != null ? searchField.getText().trim() : "";
-        List<SevenIxModule> sourceList = query.isEmpty()
-                ? ModuleManager.getByCategory(selectedCategory)
-                : ModuleManager.search(query);
-
-        Map<String, List<SevenIxModule>> groups = new LinkedHashMap<>();
-        for (SevenIxModule mod : sourceList) {
-            String grp = query.isEmpty() ? getSubGroup(mod) : mod.getCategory().getDisplayName();
-            groups.computeIfAbsent(grp, k -> new ArrayList<>()).add(mod);
+        if (editingModule != null) {
+            buildModuleSettingsView(editingModule);
+            return;
         }
 
-        int areaX = winX + SIDEBAR_W + 12;
-        int areaW = winW - SIDEBAR_W - 24;
-        int colW = (areaW - 8) / 2;
-        int topBound = winY + HEADER_H + 26;
-        int botBound = winY + winH - 12;
-        int curY = topBound - scrollOffset * 38;
+        String q = searchField != null ? searchField.getText().trim() : "";
+        List<SevenIxModule> list;
+        if (!q.isEmpty()) {
+            list = ModuleManager.search(q);
+        } else if (selectedCategory == null) {
+            list = new ArrayList<>(ModuleManager.getAll());
+        } else {
+            list = ModuleManager.getByCategory(selectedCategory);
+        }
 
-        for (Map.Entry<String, List<SevenIxModule>> entry : groups.entrySet()) {
-            if (curY >= topBound - 4 && curY <= botBound - 16) {
-                groupHeaders.add(new GroupHeader(entry.getKey(), curY));
-            }
-            curY += 15;
+        int cols = 4;
+        int pad = 8;
+        int startX = winX + 12;
+        int startY = winY + 64;
+        int cardW = (winW - 24 - (cols - 1) * pad) / cols;
+        int cardH = 66;
+        int maxRows = Math.max(1, (winH - 76) / (cardH + pad));
 
-            List<SevenIxModule> mods = entry.getValue();
-            for (int i = 0; i < mods.size(); i += 2) {
-                if (curY >= topBound && curY + 34 <= botBound) {
-                    addModuleCard(mods.get(i), areaX, curY, colW);
-                    if (i + 1 < mods.size()) {
-                        addModuleCard(mods.get(i + 1), areaX + colW + 8, curY, colW);
-                    }
-                }
-                curY += 38;
-            }
-            curY += 6;
+        int startIdx = scrollOffset * cols;
+        for (int i = 0; i < maxRows * cols && (startIdx + i) < list.size(); i++) {
+            SevenIxModule mod = list.get(startIdx + i);
+            int col = i % cols;
+            int row = i / cols;
+            int bx = startX + col * (cardW + pad);
+            int by = startY + row * (cardH + pad);
+
+            int halfW = cardW - 26;
+            ButtonWidget togBtn = ButtonWidget.builder(Text.empty(), b -> {
+                mod.toggle();
+                ProfileManager.saveProfile(ProfileManager.activeProfile);
+            }).dimensions(bx + 4, by + cardH - 18, halfW, 14).build();
+            togBtn.setAlpha(0.0f);
+            this.addDrawableChild(togBtn);
+            dynamicWidgets.add(togBtn);
+
+            ButtonWidget gearBtn = ButtonWidget.builder(Text.empty(), b -> {
+                editingModule = mod;
+                rebuildGrid();
+            }).dimensions(bx + cardW - 20, by + cardH - 18, 16, 14).build();
+            gearBtn.setAlpha(0.0f);
+            this.addDrawableChild(gearBtn);
+            dynamicWidgets.add(gearBtn);
+
+            modCards.add(new ModCard(togBtn, gearBtn, mod, bx, by, cardW, cardH));
         }
     }
 
-    private void addModuleCard(SevenIxModule mod, int x, int y, int w) {
-        ButtonWidget btn = ButtonWidget.builder(Text.empty(), b -> {
+    private void buildModuleSettingsView(SevenIxModule mod) {
+        int sx = winX + 24;
+        int sy = winY + 72;
+
+        addSettingBtn(sx, sy, 80, 20, "← Back to Mods", 0xFFE2E8F0, () -> {
+            editingModule = null;
+            rebuildGrid();
+        });
+
+        addSettingBtn(sx, sy + 32, 160, 22, "Enabled: " + (mod.isEnabled() ? "ON" : "OFF"),
+                mod.isEnabled() ? 0xFFEF4444 : 0xFF94A3B8, () -> {
             mod.toggle();
             ProfileManager.saveProfile(ProfileManager.activeProfile);
-        }).dimensions(x, y, w, 34).build();
-        btn.setAlpha(0.0f);
-        this.addDrawableChild(btn);
-        dynamicWidgets.add(btn);
-        styledButtons.add(new StyledButton(btn, mod.getName(), mod, false, null));
+            rebuildGrid();
+        });
+
+        addSettingBtn(sx, sy + 64, 34, 22, "-", 0xFFE2E8F0, () -> {
+            mod.setScale(mod.getScale() - 0.1f);
+            ProfileManager.saveProfile(ProfileManager.activeProfile);
+            rebuildGrid();
+        });
+        addSettingBtn(sx + 38, sy + 64, 84, 22, String.format("Scale: %.1fx", mod.getScale()), 0xFFCBD5E1, () -> {});
+        addSettingBtn(sx + 126, sy + 64, 34, 22, "+", 0xFFE2E8F0, () -> {
+            mod.setScale(mod.getScale() + 0.1f);
+            ProfileManager.saveProfile(ProfileManager.activeProfile);
+            rebuildGrid();
+        });
+
+        addSettingBtn(sx, sy + 96, 160, 22, "Color: " + mod.getColorName(), mod.getColorInt(), () -> {
+            mod.cycleColor();
+            ProfileManager.saveProfile(ProfileManager.activeProfile);
+            rebuildGrid();
+        });
+
+        addSettingBtn(sx, sy + 128, 160, 22, "Background: " + (mod.isShowBackground() ? "ON" : "OFF"),
+                mod.isShowBackground() ? 0xFFEF4444 : 0xFF94A3B8, () -> {
+            mod.setShowBackground(!mod.isShowBackground());
+            ProfileManager.saveProfile(ProfileManager.activeProfile);
+            rebuildGrid();
+        });
     }
 
-    private static String getSubGroup(SevenIxModule mod) {
-        String id = mod.getId();
-        return switch (mod.getCategory()) {
-            case PVP_COMBAT -> {
-                if (id.contains("cps") || id.contains("hit_counter") || id.contains("combo") || id.contains("kill_counter") || id.contains("totem_pop") || id.contains("timer") || id.contains("reach"))
-                    yield "Counters & Timers";
-                if (id.contains("target") || id.contains("armor_durability") || id.contains("damage_indicator") || id.contains("bow_charge") || id.contains("critical"))
-                    yield "Target & Combat HUD";
-                yield "Effects & Customizers";
-            }
-            case MOVEMENT_CAMERA -> {
-                if (id.contains("sprint") || id.contains("sneak") || id.contains("speed") || id.contains("jump"))
-                    yield "Movement & Indicators";
-                yield "Camera & FOV";
-            }
-            case HUD_INFO -> {
-                if (id.contains("fps") || id.contains("ping") || id.contains("coord") || id.contains("direction") || id.contains("biome") || id.contains("clock") || id.contains("memory") || id.contains("server"))
-                    yield "System & World Info";
-                yield "Combat & Status Overlays";
-            }
-            case INVENTORY_EQUIPMENT -> {
-                if (id.contains("counter") || id.contains("offhand"))
-                    yield "Item Counters";
-                yield "Inventory Utilities & Previews";
-            }
-            case WORLD_VISUALS -> {
-                if (id.contains("map") || id.contains("waypoint") || id.contains("death"))
-                    yield "Navigation & Waypoints";
-                if (id.contains("no_") || id.contains("fullbright"))
-                    yield "Visibility & Clean Screen";
-                yield "Atmosphere & Particles";
-            }
-            case PLAYER_ENEMY -> {
-                if (id.contains("nametag") || id.contains("distance") || id.contains("friend") || id.contains("enemy") || id.contains("team"))
-                    yield "Nametags & Relations";
-                yield "Radar & Equipment";
-            }
-            case CUSTOMIZATION_PERF -> {
-                if (id.contains("optimizer"))
-                    yield "Performance Boost";
-                yield "UI, Themes & Profiles";
-            }
-        };
+    private void addSettingBtn(int x, int y, int w, int h, String label, int color, Runnable action) {
+        ButtonWidget b = ButtonWidget.builder(Text.empty(), btn -> action.run()).dimensions(x, y, w, h).build();
+        b.setAlpha(0.0f);
+        this.addDrawableChild(b);
+        dynamicWidgets.add(b);
+        settingButtons.add(new SettingBtn(b, label, color));
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        if (verticalAmount < 0) scrollOffset += 1;
-        else if (verticalAmount > 0 && scrollOffset > 0) scrollOffset -= 1;
-        rebuildModuleCards();
+        if (editingModule == null) {
+            if (verticalAmount < 0) scrollOffset += 1;
+            else if (verticalAmount > 0 && scrollOffset > 0) scrollOffset -= 1;
+            rebuildGrid();
+        }
         return true;
     }
 
     @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        // Clean Badlion-style overlay without blur
+    }
+
+    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        int accent = ProfileManager.getAccentColor();
+        // Main Badlion-style dark charcoal window with 7ix Blood-Red accents
+        drawRoundedRect(context, winX, winY, winW, winH, 6, 0xEC141418);
+        drawRoundedRect(context, winX, winY, winW, 32, 6, 0xFF1C1C22);
 
-        // 1. Dimmed world + crimson storm aura behind floating window
-        context.fill(0, 0, this.width, this.height, 0xB8060407);
-        drawLightningStrikes(context, accent);
-
-        // 2. Centered Crimson Storm Floating Window (Concept 1)
-        context.fill(winX - 2, winY - 2, winX + winW + 2, winY + winH + 2, (accent & 0x00FFFFFF) | 0x45000000);
-        drawBorderedBox(context, winX, winY, winW, winH, 0xEC0D0A0E, accent);
-
-        // Sidebar & Header panels
-        context.fill(winX + 1, winY + HEADER_H, winX + SIDEBAR_W, winY + winH - 1, 0xD8110C10);
-        context.fill(winX + SIDEBAR_W, winY + HEADER_H, winX + SIDEBAR_W + 1, winY + winH - 1, 0x55EF4444);
-        context.fill(winX + 1, winY + 1, winX + winW - 1, winY + HEADER_H, 0xF0150D12);
-        context.fill(winX + 1, winY + HEADER_H, winX + winW - 1, winY + HEADER_H + 1, accent);
-
-        // Branding: "7ix PvP Client" + version pill
-        context.drawTextWithShadow(this.textRenderer, "7ix PvP Client", winX + 12, winY + 13, accent);
-        int badgeX = winX + 18 + this.textRenderer.getWidth("7ix PvP Client");
-        context.fill(badgeX, winY + 11, badgeX + 36, winY + 23, 0xFF271418);
-        context.drawCenteredTextWithShadow(this.textRenderer, "1.21.11", badgeX + 18, winY + 13, 0xFFCBD5E1);
-
-        // Category title inside content area
-        String catHeader = selectedCategory.getDisplayName().toUpperCase(Locale.ROOT) + " MODULES";
-        int hdrX = winX + SIDEBAR_W + 12;
-        int hdrY = winY + HEADER_H + 9;
-        context.drawTextWithShadow(this.textRenderer, catHeader, hdrX, hdrY, 0xFFFFFFFF);
-        int lineStart = hdrX + this.textRenderer.getWidth(catHeader) + 8;
-        if (lineStart < winX + winW - 12) {
-            context.fill(lineStart, hdrY + 4, winX + winW - 12, hdrY + 5, 0x80EF4444);
-        }
+        context.drawTextWithShadow(this.textRenderer, "7IX CLIENT", winX + 14, winY + 12, 0xFFEF4444);
 
         super.render(context, mouseX, mouseY, delta);
 
-        // Sub-group headers
-        for (GroupHeader gh : groupHeaders) {
-            context.drawTextWithShadow(this.textRenderer, "▸ " + gh.title(), hdrX, gh.y(), accent);
+        // Top tabs & category pills
+        for (TabBtn tb : tabButtons) {
+            ButtonWidget b = tb.widget();
+            int bx = b.getX(), by = b.getY(), bw = b.getWidth(), bh = b.getHeight();
+            boolean active = (tb.label().equals("All") && selectedCategory == null)
+                    || (tb.cat() != null && tb.cat() == selectedCategory);
+            int fill = active ? 0xFFDC2626 : (b.isHovered() ? 0xFF2C2C34 : 0xFF222228);
+            drawRoundedRect(context, bx, by, bw, bh, 3, fill);
+            context.drawCenteredTextWithShadow(this.textRenderer, tb.label(), bx + bw / 2, by + (bh - 8) / 2,
+                    active ? 0xFFFFFFFF : 0xFFCBD5E1);
         }
 
-        // Render sleek Concept 1 cards & glowing toggle switches
-        for (StyledButton sb : styledButtons) {
-            ButtonWidget b = sb.widget();
-            int bx = b.getX();
-            int by = b.getY();
-            int bw = b.getWidth();
-            int bh = b.getHeight();
-            boolean hovered = b.isHovered();
-
-            if (sb.module() != null) {
-                SevenIxModule mod = sb.module();
-                boolean on = mod.isEnabled();
-                int fill = hovered ? 0xDD221216 : (on ? 0xCC181014 : 0xAA120E12);
-                int border = hovered ? accent : (on ? ((accent & 0x00FFFFFF) | 0x99000000) : 0xFF2D1F24);
-                drawBorderedBox(context, bx, by, bw, bh, fill, border);
-
-                context.drawTextWithShadow(this.textRenderer, mod.getName(), bx + 8, by + 6, on ? 0xFFFFFFFF : 0xFFCBD5E1);
-
-                String desc = mod.getDescription();
-                int maxDescW = bw - 16;
-                while (this.textRenderer.getWidth(desc) > maxDescW && desc.length() > 4) {
-                    desc = desc.substring(0, desc.length() - 4) + "...";
-                }
-                context.drawTextWithShadow(this.textRenderer, desc, bx + 8, by + 19, 0xFF94A3B8);
-
-                // Glowing ON/OFF toggle switch on top-right
-                int swW = 24, swH = 11;
-                int sx = bx + bw - swW - 8;
-                int sy = by + 5;
-                context.fill(sx, sy, sx + swW, sy + swH, on ? accent : 0xFF3F3F46);
-                int knobX = on ? sx + swW - 10 : sx + 2;
-                context.fill(knobX, sy + 2, knobX + 8, sy + swH - 2, 0xFFFFFFFF);
-            } else if (sb.isCategory()) {
-                boolean active = sb.cat() == selectedCategory;
-                int fill = active ? 0xCC3A1116 : (hovered ? 0xAA240F14 : 0x60140D11);
-                int border = active ? accent : (hovered ? 0xFF7F1D1D : 0xFF2D1A1F);
-                drawBorderedBox(context, bx, by, bw, bh, fill, border);
-                if (active) {
-                    context.fill(bx, by, bx + 2, by + bh, accent);
-                }
-                context.drawTextWithShadow(this.textRenderer, sb.label(), bx + 8, by + 7, active ? 0xFFFFFFFF : 0xFFCBD5E1);
-            } else {
-                int fill = hovered ? 0xCC3B1014 : 0xAA1C1014;
-                int border = hovered ? accent : 0xFF6B1D24;
-                drawBorderedBox(context, bx, by, bw, bh, fill, border);
-                context.drawCenteredTextWithShadow(this.textRenderer, sb.label(), bx + bw / 2, by + 5, 0xFFE2E8F0);
+        if (editingModule != null) {
+            context.drawTextWithShadow(this.textRenderer, editingModule.getName() + " Settings", winX + 24, winY + 108 - 54, 0xFFFFFFFF);
+            context.drawTextWithShadow(this.textRenderer, editingModule.getDescription(), winX + 200, winY + 108, 0xFF94A3B8);
+            for (SettingBtn sb : settingButtons) {
+                ButtonWidget b = sb.widget();
+                int bx = b.getX(), by = b.getY(), bw = b.getWidth(), bh = b.getHeight();
+                drawRoundedRect(context, bx, by, bw, bh, 4, b.isHovered() ? 0xFF2D161A : 0xFF222228);
+                context.drawCenteredTextWithShadow(this.textRenderer, sb.label(), bx + bw / 2, by + 7, sb.color());
             }
+            return;
         }
-    }
 
-    private void drawLightningStrikes(DrawContext ctx, int accent) {
-        long tick = System.currentTimeMillis() / 160L;
-        Random rng = new Random(tick * 31L + 7L);
-        int rgb = accent & 0x00FFFFFF;
+        // Badlion-style 4-column Mod Cards
+        for (ModCard card : modCards) {
+            SevenIxModule mod = card.mod();
+            boolean on = mod.isEnabled();
+            drawRoundedRect(context, card.x(), card.y(), card.w(), card.h(), 4, 0xFF1E1E24);
 
-        // 3 animated jagged red lightning bolts crackling around the floating window
-        for (int b = 0; b < 3; b++) {
-            int x = (b == 0) ? (winX + 40 + rng.nextInt(Math.max(20, winW / 2)))
-                    : (b == 1) ? (winX - 18 + rng.nextInt(30))
-                    : (winX + winW - 20 + rng.nextInt(30));
-            int y = (b == 0) ? Math.max(0, winY - 26) : (winY + 20 + rng.nextInt(80));
+            // Top icon & Mod Name
+            String icon = switch (mod.getCategory()) {
+                case PVP_COMBAT -> "⚔";
+                case MOVEMENT_CAMERA -> "⚡";
+                case HUD_INFO -> "▣";
+                case INVENTORY_EQUIPMENT -> "★";
+                case WORLD_VISUALS -> "☁";
+                case PLAYER_ENEMY -> "👤";
+                case CUSTOMIZATION_PERF -> "⚙";
+            };
+            context.drawCenteredTextWithShadow(this.textRenderer, icon, card.x() + card.w() / 2, card.y() + 8,
+                    on ? 0xFFEF4444 : 0xFF94A3B8);
 
-            for (int seg = 0; seg < 10; seg++) {
-                int nx = x + (rng.nextInt(29) - 14);
-                int ny = y + 10 + rng.nextInt(14);
-                drawBoltSegment(ctx, x, y, nx, ny, 0x60000000 | rgb, 4);
-                drawBoltSegment(ctx, x, y, nx, ny, 0xE0000000 | rgb, 2);
-                drawBoltSegment(ctx, x, y, nx, ny, 0xFFFFFFFF, 1);
-                x = nx;
-                y = ny;
+            String name = mod.getName();
+            while (this.textRenderer.getWidth(name) > card.w() - 10 && name.length() > 4) {
+                name = name.substring(0, name.length() - 4) + "...";
             }
+            context.drawCenteredTextWithShadow(this.textRenderer, name, card.x() + card.w() / 2, card.y() + 24, 0xFFFFFFFF);
+
+            // Bottom ON/OFF button (Blood-Red when ON)
+            ButtonWidget tb = card.toggleBtn();
+            int tFill = on ? (tb.isHovered() ? 0xFFEF4444 : 0xFFDC2626) : (tb.isHovered() ? 0xFF3A3A44 : 0xFF2C2C34);
+            drawRoundedRect(context, tb.getX(), tb.getY(), tb.getWidth(), tb.getHeight(), 3, tFill);
+            context.drawCenteredTextWithShadow(this.textRenderer, on ? "ON" : "OFF",
+                    tb.getX() + tb.getWidth() / 2, tb.getY() + 3, 0xFFFFFFFF);
+
+            // Bottom Gear ⚙ button
+            ButtonWidget gb = card.gearBtn();
+            drawRoundedRect(context, gb.getX(), gb.getY(), gb.getWidth(), gb.getHeight(), 3,
+                    gb.isHovered() ? 0xFF3A3A44 : 0xFF2C2C34);
+            context.drawCenteredTextWithShadow(this.textRenderer, "⚙", gb.getX() + gb.getWidth() / 2, gb.getY() + 3, 0xFFCBD5E1);
         }
     }
 
-    private static void drawBoltSegment(DrawContext ctx, int x1, int y1, int x2, int y2, int color, int thickness) {
-        int steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1));
-        if (steps == 0) return;
-        for (int i = 0; i <= steps; i += 2) {
-            float t = i / (float) steps;
-            int px = Math.round(x1 + (x2 - x1) * t);
-            int py = Math.round(y1 + (y2 - y1) * t);
-            ctx.fill(px - thickness / 2, py - thickness / 2, px + (thickness + 1) / 2, py + (thickness + 1) / 2, color);
+    private static void drawRoundedRect(DrawContext ctx, int x, int y, int w, int h, int r, int color) {
+        r = Math.min(r, Math.min(w, h) / 2);
+        for (int dy = 0; dy < h; dy++) {
+            int dx = 0;
+            if (dy < r) {
+                int cy = r - dy;
+                dx = (int) Math.round(r - Math.sqrt(Math.max(0.0, r * r - cy * cy)));
+            } else if (dy >= h - r) {
+                int cy = dy - (h - r - 1);
+                dx = (int) Math.round(r - Math.sqrt(Math.max(0.0, r * r - cy * cy)));
+            }
+            ctx.fill(x + dx, y + dy, x + w - dx, y + dy + 1, color);
         }
-    }
-
-    private static void drawBorderedBox(DrawContext ctx, int x, int y, int w, int h, int fill, int border) {
-        ctx.fill(x, y, x + w, y + h, fill);
-        ctx.fill(x, y, x + w, y + 1, border);
-        ctx.fill(x, y + h - 1, x + w, y + h, border);
-        ctx.fill(x, y, x + 1, y + h, border);
-        ctx.fill(x + w - 1, y, x + w, y + h, border);
     }
 
     @Override
