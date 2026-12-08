@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "sevenix",
+  "version": "${version}",
+  "name": "7ix Client",
+  "description": "7ix Client — Custom PvP HUD, utilities, and gothic UI for Minecraft 1.21.11.",
+  "authors": ["7ix"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.sevenix.client.SevenIxClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "sevenix.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
